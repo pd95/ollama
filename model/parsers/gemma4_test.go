@@ -1569,3 +1569,12 @@ func TestGemma4Parser_UnrepairableToolCallReturnsError(t *testing.T) {
 		})
 	}
 }
+
+func TestGemma4RejectsControlTokenInsideToolArguments(t *testing.T) {
+	_, err := parseGemma4ToolCall(`call:bash{command:<|"|>before<|channel>after<|"|>}`, []api.Tool{
+		gemma4TestStringTool("bash", "command"),
+	})
+	if err == nil {
+		t.Fatal("Gemma control token inside an executable argument was accepted")
+	}
+}
