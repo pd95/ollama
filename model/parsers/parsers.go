@@ -95,6 +95,8 @@ func ParserForName(name string) Parser {
 		return &FunctionGemmaParser{}
 	case "apertus":
 		return &ApertusParser{}
+	case "apertus1p1":
+		return newApertus1p1Parser()
 	case "glm-4.7":
 		return &GLM47Parser{}
 	case "flint":
