@@ -158,8 +158,9 @@ func TestInkling2BankScope(t *testing.T) {
 			}
 			// A different, ordinary prequantized weight in the same inventory
 			// must not cause the underscore names to fuse during planning.
-			inv.Tensors["linear.weight"] = SourceTensor{Name: "linear.weight", Dtype: "U32"}
-			inv.Tensors["linear.scales"] = SourceTensor{Name: "linear.scales", Dtype: "BF16"}
+			inv.Tensors["linear.weight"] = SourceTensor{Name: "linear.weight", Dtype: "U32", Shape: []int32{128, 16}}
+			inv.Tensors["linear.scales"] = SourceTensor{Name: "linear.scales", Dtype: "BF16", Shape: []int32{128, 4}}
+			inv.Tensors["linear.biases"] = SourceTensor{Name: "linear.biases", Dtype: "BF16", Shape: []int32{128, 4}}
 			class, err = Classify(inv, "")
 			if err != nil || class.Kind != SourcePrequantized {
 				t.Fatalf("Classify() with MLX scales = %+v, %v; want prequantized", class, err)
