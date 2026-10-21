@@ -1,6 +1,7 @@
 package parsers
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +27,11 @@ type Parser interface {
 	ThinkingClose() []string
 	HasToolSupport() bool
 	HasThinkingSupport() bool
+}
+
+// RequestFormatParser interprets output using the current request's structured format.
+type RequestFormatParser interface {
+	InitWithFormat(tools []api.Tool, lastMessage *api.Message, thinkValue *api.ThinkValue, format json.RawMessage) []api.Tool
 }
 
 type ParserConstructor func() Parser
@@ -87,6 +93,8 @@ func ParserForName(name string) Parser {
 		return &Nemotron3NanoParser{}
 	case "functiongemma":
 		return &FunctionGemmaParser{}
+	case "apertus":
+		return &ApertusParser{}
 	case "glm-4.7":
 		return &GLM47Parser{}
 	case "flint":

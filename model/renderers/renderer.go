@@ -115,6 +115,8 @@ func rendererForName(name string) Renderer {
 		return &Gemma4Renderer{useImgTags: RenderImgTags, contentBeforeToolCalls: true}
 	case "functiongemma":
 		return &FunctionGemmaRenderer{}
+	case "apertus":
+		return &ApertusRenderer{}
 	case "glm-4.7":
 		return &GLM47Renderer{}
 	case "flint":
