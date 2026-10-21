@@ -16,20 +16,30 @@ const maxAudioSeconds = 600
 // stops bounding decoded samples, and Resample's kernel grows with the rate.
 const maxSampleRate = 384000
 
+// maxAudioBytes bounds compressed input before the native MP3 decoder copies
+// it. At the highest standard MP3 bitrate, 600 seconds is under 24 MiB.
+const maxAudioBytes = 32 << 20
+
 // Decode decodes a supported audio container into mono PCM samples at
 // the container's declared sample rate, downmixing multiple channels by
-// averaging. The supported containers are decided here so all models accept
-// the same formats; WAV is the only one today. Clips longer than
-// maxAudioSeconds are rejected. Models resample to their own rate with
-// Resample.
+// averaging. It accepts WAV and, with cgo, MP3. Clips longer than
+// maxAudioSeconds are rejected. Models resample with Resample.
 func Decode(data []byte) ([]float32, int, error) {
+	if isMP3(data) {
+		return decodeMP3(data, maxAudioBytes, 0)
+	}
 	return DecodeLimit(data, maxAudioSeconds)
 }
 
-// ErrUnrecognized reports audio in a container Decode doesn't support.
+func isMP3(data []byte) bool {
+	return len(data) >= 3 && string(data[:3]) == "ID3" ||
+		len(data) >= 2 && data[0] == 0xff && data[1]&0xe0 == 0xe0
+}
+
+// ErrUnrecognized reports audio in a container the selected decoder does not support.
 var ErrUnrecognized = errors.New("unrecognized audio format")
 
-// DecodeLimit is Decode with a caller-chosen duration cap in seconds.
+// DecodeLimit decodes WAV with a caller-chosen duration cap in seconds.
 func DecodeLimit(data []byte, maxSeconds int) ([]float32, int, error) {
 	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
 		return nil, 0, ErrUnrecognized
