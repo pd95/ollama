@@ -18,6 +18,9 @@ import (
 	_ "github.com/ollama/ollama/mlxrunner/model/laya"
 	_ "github.com/ollama/ollama/mlxrunner/model/lfm3"
 	_ "github.com/ollama/ollama/mlxrunner/model/llama"
+
+	_ "github.com/ollama/ollama/mlxrunner/model/gptoss"
+
 	_ "github.com/ollama/ollama/mlxrunner/model/nemotron_h"
 	_ "github.com/ollama/ollama/mlxrunner/model/phonon"
 	_ "github.com/ollama/ollama/mlxrunner/model/qwen3"
