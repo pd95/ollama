@@ -18,7 +18,7 @@ import (
 func TestForwardCachedChunksMatchFullPrefill(t *testing.T) {
 	for _, chunk := range []int{1, 2} {
 		t.Run(fmt.Sprintf("chunk_%d", chunk), func(t *testing.T) {
-			root := minimalManifestRoot(t)
+			root := minimalManifestRoot(t, "ApertusForCausalLM")
 			mlxtest.Run(t, func(t *mlxtest.T) {
 				checkForwardCachedChunksMatchFullPrefill(t, root, chunk)
 			})

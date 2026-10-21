@@ -117,6 +117,8 @@ func rendererForName(name string) Renderer {
 		return &FunctionGemmaRenderer{}
 	case "apertus":
 		return &ApertusRenderer{}
+	case "apertus1p5":
+		return &Apertus1p5Renderer{}
 	case "glm-4.7":
 		return &GLM47Renderer{}
 	case "flint":
