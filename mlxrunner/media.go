@@ -1,6 +1,7 @@
 package mlxrunner
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -184,10 +185,14 @@ func (m *requestMedia) close() {
 	m.scope.Close()
 }
 
+type contextMediaPreparer interface {
+	PrepareMediaContext(context.Context, []model.Segment) (*model.PreparedRequest, error)
+}
+
 // expandMedia tokenizes the [img-N]-tagged prompt into segments, expands
 // them in a single PrepareMedia call, and validates the authored items
 // before keying cache identity on them.
-func (r *Runner) expandMedia(mm model.MediaModel, prompt string, media []llm.MediaData) (*model.PreparedRequest, []mediaItem, error) {
+func (r *Runner) expandMedia(ctx context.Context, mm model.MediaModel, prompt string, media []llm.MediaData) (*model.PreparedRequest, []mediaItem, error) {
 	// A renderer can identify the genuine attachments even when text contains
 	// identical tags. Raw prompts use every indexed tag as before.
 	positioned := slices.ContainsFunc(media, func(m llm.MediaData) bool { return len(m.TagOffsets) > 0 })
@@ -195,6 +200,9 @@ func (r *Runner) expandMedia(mm model.MediaModel, prompt string, media []llm.Med
 	var segments []model.Segment
 	start := 0
 	for _, match := range imgTagPattern.FindAllStringSubmatchIndex(prompt, -1) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		id, _ := strconv.Atoi(prompt[match[2]:match[3]])
 		idx := slices.IndexFunc(media, func(m llm.MediaData) bool { return m.ID == id })
 		if positioned {
@@ -225,7 +233,13 @@ func (r *Runner) expandMedia(mm model.MediaModel, prompt string, media []llm.Med
 		}
 	}
 
-	prepared, err := mm.PrepareMedia(segments)
+	var prepared *model.PreparedRequest
+	var err error
+	if aware, ok := mm.(contextMediaPreparer); ok {
+		prepared, err = aware.PrepareMediaContext(ctx, segments)
+	} else {
+		prepared, err = mm.PrepareMedia(segments)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

@@ -2,6 +2,7 @@ package mlxrunner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -272,7 +273,19 @@ func (r *Runner) runBatchRequests(ctx context.Context) error {
 			}
 		}
 		progressed := false
-		err := r.onMLX(ctx, func() error {
+		workerCtx := ctx
+		var stopWaiting func()
+		generation, hasGeneration := pending.(request)
+		cancelBeforeDispatch := hasGeneration && !active && !r.retainsRequestCache()
+		if cancelBeforeDispatch {
+			// A waiting audio task can cancel before it owns a scheduler slot.
+			// Once the worker accepts the round, completion still follows drain.
+			var cancel context.CancelFunc
+			workerCtx, cancel = context.WithCancel(ctx)
+			stop := context.AfterFunc(generation.Ctx, cancel)
+			stopWaiting = func() { stop(); cancel() }
+		}
+		err := r.onMLX(workerCtx, func() error {
 			measure := false
 			var before, peak int
 			mlx.Scoped(func() {
@@ -324,10 +337,16 @@ func (r *Runner) runBatchRequests(ctx context.Context) error {
 			mlx.ClearCache()
 			return nil
 		})
+		if stopWaiting != nil {
+			stopWaiting()
+		}
 		if err != nil {
 			// Dispatch failed before admission; no slot owns this request yet.
 			if pending != nil {
 				pending.reject(err)
+			}
+			if cancelBeforeDispatch && generation.Ctx.Err() != nil && ctx.Err() == nil && errors.Is(err, context.Canceled) {
+				continue
 			}
 			return err
 		}
@@ -524,6 +543,11 @@ func (s *batchScheduler) finish(slot *batchSlot, err error) {
 	if req.grounding != nil {
 		req.grounding.Close()
 		req.grounding = nil
+	}
+	if s.releaseRequestCache(slot) {
+		// Complete device callbacks before the scheduler closes Responses and
+		// allows the audio task to acknowledge that the model has drained.
+		mlx.DefaultStream().Synchronize()
 	}
 	req.finished = true
 	if err != nil {

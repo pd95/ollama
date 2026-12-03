@@ -149,7 +149,7 @@ func (s *wavStream) Read(p []float32) (int, error) {
 	copy(s.bytes, s.header)
 	binary.LittleEndian.PutUint32(s.bytes[4:], uint32(n+36))
 	binary.LittleEndian.PutUint32(s.bytes[40:], uint32(n))
-	samples, _, err := decodeWAVContext(s.ctx, s.bytes[:44+n], 4096)
+	samples, _, err := DecodeWAVLimitContext(s.ctx, s.bytes[:44+n], 4096)
 	if err != nil {
 		if s.ctx.Err() != nil {
 			return 0, s.ctx.Err()
