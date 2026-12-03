@@ -79,6 +79,9 @@ func TestDecodeMP3(t *testing.T) {
 func TestDecodeMP3LimitsAndErrors(t *testing.T) {
 	data := testMP3(t)
 
+	if _, _, err := DecodeLimitContext(t.Context(), bytes.Repeat(data, 128), 1); err == nil || !strings.Contains(err.Error(), "samples") {
+		t.Fatalf("contextual duration limit error = %v", err)
+	}
 	if _, _, err := decodeMP3(data, len(data)-1, 10000); err == nil || !strings.Contains(err.Error(), "bytes") {
 		t.Fatalf("input limit error = %v", err)
 	}
