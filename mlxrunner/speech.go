@@ -17,14 +17,25 @@ import (
 
 // speechHandler streams 24 kHz 16-bit PCM as the model generates it.
 func (r *Runner) speechHandler(w http.ResponseWriter, req *http.Request) {
-	_, ok := r.Model.(model.SpeechModel)
-	if !ok {
+	_, batched := r.Model.(model.SpeechModel)
+	_, serial := r.Model.(model.SerialSpeechModel)
+	if !batched && !serial {
 		http.Error(w, "this model does not support speech", http.StatusNotImplemented)
 		return
 	}
 	var input llm.SpeechRequest
-	if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, llm.MaxSpeechRequestBytes)).Decode(&input); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if validator, ok := r.Model.(model.SpeechRequestValidator); ok {
+		if err := validator.ValidateSpeechRequest(input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else if input.HasExtendedOptions() {
+		http.Error(w, "reference audio, reference text, language, seed, instructions and speed changes are not supported by this speech model", http.StatusBadRequest)
 		return
 	}
 
@@ -163,12 +174,14 @@ func (s *batchScheduler) admitSpeech(request *speechRequest) {
 		request.reject(err)
 		return
 	}
-	state, err := s.r.Model.(model.SpeechModel).NewSpeech(request.ctx, request.input)
-	if err != nil {
-		request.done <- err
-		return
+	if speaker, ok := s.r.Model.(model.SpeechModel); ok {
+		state, err := speaker.NewSpeech(request.ctx, request.input)
+		if err != nil {
+			request.reject(err)
+			return
+		}
+		request.state = state
 	}
-	request.state = state
 	for i, slot := range s.slots {
 		if slot != nil && slot.busy() {
 			continue
@@ -185,12 +198,14 @@ func (s *batchScheduler) admitSpeech(request *speechRequest) {
 
 func (s *batchScheduler) finishSpeech(slot *batchSlot, err error) {
 	request := slot.speech
-	request.state.Close()
+	if request.state != nil {
+		request.state.Close()
+	}
 	slot.speech = nil
 	request.done <- err
 }
 
-// decodeSpeech calls one model batch operation, not one request loop per slot.
+// decodeSpeech advances one batch or runs one serial speech request.
 func (s *batchScheduler) decodeSpeech() bool {
 	var slots []*batchSlot
 	var states []model.SpeechState
@@ -209,7 +224,23 @@ func (s *batchScheduler) decodeSpeech() bool {
 	if len(slots) == 0 {
 		return progressed
 	}
-	outputs, err := s.r.Model.(model.SpeechModel).DecodeSpeech(states)
+	speaker, batched := s.r.Model.(model.SpeechModel)
+	if !batched {
+		slot := slots[0]
+		request := slot.speech
+		err := s.r.Model.(model.SerialSpeechModel).Speak(request.ctx, request.input, func(samples []float32) error {
+			if err := request.ctx.Err(); err != nil {
+				return err
+			}
+			if len(samples) > 0 {
+				request.queue.push(pcm16(samples))
+			}
+			return nil
+		})
+		s.finishSpeech(slot, err)
+		return true
+	}
+	outputs, err := speaker.DecodeSpeech(states)
 	if err != nil {
 		for _, slot := range slots {
 			s.finishSpeech(slot, err)
