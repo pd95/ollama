@@ -63,6 +63,8 @@ func rendererForName(name string) Renderer {
 		return &inkling2Renderer{useImgTags: RenderImgTags}
 	case "ripple":
 		return &RippleRenderer{}
+	case "qwen3-asr":
+		return &Qwen3ASRRenderer{useImgTags: RenderImgTags}
 	case "qwen3-coder":
 		renderer := &Qwen3CoderRenderer{}
 		return renderer

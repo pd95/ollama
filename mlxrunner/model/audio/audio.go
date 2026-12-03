@@ -34,7 +34,7 @@ var ErrUnrecognized = errors.New("unrecognized audio format")
 
 // DecodeLimit decodes WAV with a caller-chosen duration cap in seconds.
 func DecodeLimit(data []byte, maxSeconds int) ([]float32, int, error) {
-	return decodeWAVContext(context.Background(), data, maxSeconds)
+	return DecodeWAVLimitContext(context.Background(), data, maxSeconds)
 }
 
 // DecodeLimitContext decodes WAV or MP3 with a duration cap and cancellation.
@@ -48,7 +48,7 @@ func DecodeLimitContext(ctx context.Context, data []byte, maxSeconds int) ([]flo
 	if isMP3(data) {
 		return decodeMP3ContextDuration(ctx, data, maxAudioBytes, 0, maxSeconds)
 	}
-	return decodeWAVContext(ctx, data, maxSeconds)
+	return DecodeWAVLimitContext(ctx, data, maxSeconds)
 }
 
 func isMP3(data []byte) bool {
@@ -110,7 +110,8 @@ func WAVHeader(rate int, dataBytes uint32) []byte {
 	return h
 }
 
-func decodeWAVContext(ctx context.Context, data []byte, maxSeconds int) ([]float32, int, error) {
+// DecodeWAVLimitContext decodes bounded WAV input with cancellation.
+func DecodeWAVLimitContext(ctx context.Context, data []byte, maxSeconds int) ([]float32, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}

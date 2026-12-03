@@ -100,6 +100,13 @@ func (s *cacheSession) scheduleGenerationSnapshots() {
 // context length. It is safe to call from any goroutine. On success it
 // populates request.Tokens and adjusts request.Options.NumPredict.
 func (r *Runner) Prepare(request *request) (err error) {
+	ctx := request.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if r.Model == nil {
 		return errors.New("model not loaded")
 	}
@@ -131,7 +138,7 @@ func (r *Runner) Prepare(request *request) (err error) {
 			}
 			return fmt.Errorf("this model does not support %s input", kind)
 		}
-		prepared, bound, err := r.expandMedia(mm, request.Prompt, request.Media)
+		prepared, bound, err := r.expandMedia(ctx, mm, request.Prompt, request.Media)
 		if err != nil {
 			return err
 		}

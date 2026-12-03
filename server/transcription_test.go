@@ -159,6 +159,9 @@ func TestSplitAudio(t *testing.T) {
 		if err != nil || len(clips) != 1 || !bytes.Equal(clips[0].data, data) || clips[0].duration != 0 {
 			t.Fatalf("got %v, %v", clips, err)
 		}
+		if _, err := splitAudioContext(t.Context(), data, 30*time.Second, true); err == nil {
+			t.Fatal("Qwen3-ASR accepted malformed MP3 input")
+		}
 	})
 	t.Run("corrupt wav", func(t *testing.T) {
 		if _, err := splitAudio([]byte("RIFF\x00\x00\x00\x00WAVEjunk"), 30*time.Second); err == nil {
