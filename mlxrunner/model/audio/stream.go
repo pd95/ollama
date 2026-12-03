@@ -48,7 +48,7 @@ func OpenSampleStream(ctx context.Context, path string) (SampleStream, error) {
 		_ = f.Close()
 		return nil, ErrUnrecognized
 	}
-	s, err := openWAVStream(ctx, f)
+	s, err := openWAVStream(ctx, f, binary.LittleEndian.Uint32(header[4:]))
 	if err != nil {
 		_ = f.Close()
 	}
@@ -67,7 +67,7 @@ type wavStream struct {
 
 func (s *wavStream) SampleRate() int { return s.rate }
 func (s *wavStream) Close() error    { return s.file.Close() }
-func openWAVStream(ctx context.Context, f *os.File) (SampleStream, error) {
+func openWAVStream(ctx context.Context, f *os.File, riffSize uint32) (SampleStream, error) {
 	stat, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -82,11 +82,18 @@ func openWAVStream(ctx context.Context, f *os.File) (SampleStream, error) {
 		if _, err := f.ReadAt(chunk[:], offset); err != nil {
 			return nil, err
 		}
+		id := string(chunk[:4])
 		size := int64(binary.LittleEndian.Uint32(chunk[4:]))
-		if size > stat.Size()-offset-8 {
+		remaining := stat.Size() - offset - 8
+		// WAVHeader marks streamed speech with unknown RIFF and data sizes.
+		// The completed upload bounds the PCM payload through EOF.
+		if id == "data" && size == math.MaxUint32 && riffSize == math.MaxUint32 && dataOffset == 0 {
+			size = remaining
+		}
+		if size > remaining {
 			return nil, invalidStreamData("wav: truncated chunk")
 		}
-		switch string(chunk[:4]) {
+		switch id {
 		case "fmt ":
 			if size < 16 {
 				return nil, invalidStreamData("wav: fmt chunk too short")
