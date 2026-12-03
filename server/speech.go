@@ -27,15 +27,12 @@ import (
 // audio as the model generates it.
 func (s *Server) SpeechHandler(c *gin.Context) {
 	var req struct {
-		Model          string   `json:"model"`
-		Input          string   `json:"input"`
-		Voice          string   `json:"voice"`
-		ResponseFormat string   `json:"response_format"`
-		Speed          *float64 `json:"speed"`
-		Instructions   string   `json:"instructions"`
-		StreamFormat   string   `json:"stream_format"`
+		llm.SpeechRequest
+		Model          string `json:"model"`
+		ResponseFormat string `json:"response_format"`
+		StreamFormat   string `json:"stream_format"`
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, llm.MaxSpeechRequestBytes)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		openAIError(c, http.StatusBadRequest, err.Error())
 		return
@@ -54,15 +51,32 @@ func (s *Server) SpeechHandler(c *gin.Context) {
 	case format != "wav" && format != "pcm":
 		openAIError(c, http.StatusBadRequest, fmt.Sprintf("response_format %q is not supported, use wav or pcm", format))
 		return
-	case req.Speed != nil && *req.Speed != 1:
-		openAIError(c, http.StatusBadRequest, "only speed 1 is supported")
+	case req.Speed != nil && (math.IsNaN(*req.Speed) || math.IsInf(*req.Speed, 0) || *req.Speed < 0.25 || *req.Speed > 4):
+		openAIError(c, http.StatusBadRequest, "speed must be between 0.25 and 4")
 		return
-	case req.Instructions != "":
-		openAIError(c, http.StatusBadRequest, "instructions are not supported")
+	case utf8.RuneCountInString(req.Instructions) > 1024:
+		openAIError(c, http.StatusBadRequest, "instructions must be at most 1024 characters")
+		return
+	case utf8.RuneCountInString(req.ReferenceText) > 4096:
+		openAIError(c, http.StatusBadRequest, "reference_text must be at most 4096 characters")
+		return
+	case req.ReferenceAudio == nil && req.ReferenceText != "":
+		openAIError(c, http.StatusBadRequest, "reference_text requires reference_audio")
 		return
 	case req.StreamFormat != "" && req.StreamFormat != "audio":
 		openAIError(c, http.StatusBadRequest, "only stream_format audio is supported")
 		return
+	}
+
+	if ref := req.ReferenceAudio; ref != nil {
+		if req.Voice != "" || ref.Format != "wav" {
+			openAIError(c, http.StatusBadRequest, "reference_audio requires format wav and cannot be combined with voice")
+			return
+		}
+		if err := audio.ValidateReferenceWAV(ref.Data); err != nil {
+			openAIError(c, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	r, m, _, err := s.scheduleRunner(c.Request.Context(), req.Model, "", []model.Capability{model.CapabilitySpeech}, nil, nil, nil)
@@ -77,8 +91,8 @@ func (s *Server) SpeechHandler(c *gin.Context) {
 		return
 	}
 
-	prompter, _ := renderers.SpeechPrompterForRenderer(resolveRendererName(m))
-	streamSpeech(c, speaker, llm.SpeechRequest{Input: req.Input, Voice: req.Voice, Prompter: prompter}, format)
+	req.Prompter, _ = renderers.SpeechPrompterForRenderer(resolveRendererName(m))
+	streamSpeech(c, speaker, req.SpeechRequest, format)
 }
 
 func streamSpeech(c *gin.Context, speaker llm.Speaker, req llm.SpeechRequest, format string) {

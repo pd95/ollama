@@ -925,28 +925,30 @@ type ShowRequest struct {
 
 // ShowResponse is the response returned from [Client.Show].
 type ShowResponse struct {
-	Thinking       *model.Thinking    `json:"thinking,omitempty"`
-	License        string             `json:"license,omitempty"`  // Deprecated: use Licenses
-	Licenses       []string           `json:"licenses,omitempty"` // one entry per license layer; License joins them
-	Modelfile      string             `json:"modelfile,omitempty"`
-	Parameters     string             `json:"parameters,omitempty"`
-	Template       string             `json:"template,omitempty"`
-	System         string             `json:"system,omitempty"`
-	Renderer       string             `json:"renderer,omitempty"`
-	Parser         string             `json:"parser,omitempty"`
-	TemplateSource string             `json:"template_source,omitempty"`
-	Details        ModelDetails       `json:"details,omitempty"`
-	Messages       []Message          `json:"messages,omitempty"`
-	RemoteModel    string             `json:"remote_model,omitempty"`
-	RemoteHost     string             `json:"remote_host,omitempty"`
-	ModelInfo      map[string]any     `json:"model_info"`
-	ProjectorInfo  map[string]any     `json:"projector_info,omitempty"`
-	Tensors        []Tensor           `json:"tensors,omitempty"`
-	Capabilities   []model.Capability `json:"capabilities,omitempty"`
-	Voices         []string           `json:"voices,omitempty"`
-	Manifests      []ManifestSummary  `json:"manifests,omitempty"`
-	ModifiedAt     time.Time          `json:"modified_at,omitempty"`
-	Requires       string             `json:"requires,omitempty"`
+	Thinking       *model.Thinking     `json:"thinking,omitempty"`
+	License        string              `json:"license,omitempty"`  // Deprecated: use Licenses
+	Licenses       []string            `json:"licenses,omitempty"` // one entry per license layer; License joins them
+	Modelfile      string              `json:"modelfile,omitempty"`
+	Parameters     string              `json:"parameters,omitempty"`
+	Template       string              `json:"template,omitempty"`
+	System         string              `json:"system,omitempty"`
+	Renderer       string              `json:"renderer,omitempty"`
+	Parser         string              `json:"parser,omitempty"`
+	TemplateSource string              `json:"template_source,omitempty"`
+	Details        ModelDetails        `json:"details,omitempty"`
+	Messages       []Message           `json:"messages,omitempty"`
+	RemoteModel    string              `json:"remote_model,omitempty"`
+	RemoteHost     string              `json:"remote_host,omitempty"`
+	ModelInfo      map[string]any      `json:"model_info"`
+	ProjectorInfo  map[string]any      `json:"projector_info,omitempty"`
+	Tensors        []Tensor            `json:"tensors,omitempty"`
+	Capabilities   []model.Capability  `json:"capabilities,omitempty"`
+	Voices         []string            `json:"voices,omitempty"`
+	Languages      []string            `json:"languages,omitempty"`
+	VoiceLanguages map[string][]string `json:"voice_languages,omitempty"`
+	Manifests      []ManifestSummary   `json:"manifests,omitempty"`
+	ModifiedAt     time.Time           `json:"modified_at,omitempty"`
+	Requires       string              `json:"requires,omitempty"`
 
 	// ServingContextLength is the per-request local context limit when an
 	// explicit configuration makes it known without loading the model. Zero
