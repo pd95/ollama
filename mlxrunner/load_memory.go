@@ -1,8 +1,6 @@
 package mlxrunner
 
 import (
-	"fmt"
-
 	"github.com/ollama/ollama/manifest"
 	"github.com/ollama/ollama/mlxrunner/model/qwen3asr"
 )
@@ -11,15 +9,12 @@ import (
 // Qwen3-ASR retains original BF16 tensors while constructing F32 weights, so
 // its load estimate must include both allocations rather than just disk bytes.
 func estimatedLoadMemory(m *manifest.Manifest) (uint64, error) {
-	var stored uint64
-	for _, layer := range m.TensorLayers() {
-		if layer.Size < 0 || uint64(layer.Size) > ^uint64(0)-stored {
-			return 0, fmt.Errorf("invalid tensor size in model manifest")
-		}
-		stored += uint64(layer.Size)
+	gpuBytes, err := modelGPUBytes(m)
+	if err != nil {
+		return 0, err
 	}
 	if _, ok := m.ConfigLayer("config.json"); !ok {
-		return stored, nil
+		return gpuBytes, nil
 	}
 	var cfg struct {
 		Architectures []string `json:"architectures"`
@@ -28,7 +23,7 @@ func estimatedLoadMemory(m *manifest.Manifest) (uint64, error) {
 		return 0, err
 	}
 	if len(cfg.Architectures) != 1 || cfg.Architectures[0] != qwen3asr.Architecture {
-		return stored, nil
+		return gpuBytes, nil
 	}
 	raw, err := m.ReadConfig("config.json")
 	if err != nil {
@@ -38,5 +33,5 @@ func estimatedLoadMemory(m *manifest.Manifest) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return max(stored, promoted), nil
+	return max(gpuBytes, promoted), nil
 }

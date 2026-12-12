@@ -49,8 +49,11 @@ type Client struct {
 	status              *llm.StatusWriter
 	mu                  sync.Mutex
 	cmd                 *exec.Cmd
+	stdin               io.WriteCloser
 	closed              bool
 }
+
+var runnerShutdownTimeout = 5 * time.Second
 
 var ErrRuntimeUnavailable = errors.New("MLX runtime is not available")
 
@@ -154,7 +157,7 @@ type CompletionResponse struct {
 	Error *api.StatusError
 }
 
-// Close terminates the subprocess.
+// Close asks the subprocess to stop, with a deadline for unresponsive runners.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -162,7 +165,18 @@ func (c *Client) Close() error {
 	c.closed = true
 	if c.cmd != nil && c.cmd.Process != nil {
 		slog.Info("stopping mlx runner subprocess", "pid", c.cmd.Process.Pid)
-		c.cmd.Process.Kill()
+		// EOF is a portable stop signal, including for Windows processes with
+		// no console. It also notifies the runner when its parent exits.
+		if c.stdin != nil {
+			c.stdin.Close()
+			c.stdin = nil
+		}
+		select {
+		case <-c.done:
+		case <-time.After(runnerShutdownTimeout):
+			slog.Warn("mlx runner did not stop before deadline", "pid", c.cmd.Process.Pid)
+			c.cmd.Process.Kill()
+		}
 		<-c.done
 		c.cmd = nil
 	}
@@ -307,13 +321,16 @@ func (c *Client) Completion(ctx context.Context, req llm.CompletionRequest, fn f
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := scanner.Err(); err != nil {
 		if errMsg := c.status.LastError(); errMsg != "" {
 			return fmt.Errorf("mlx runner failed: %s", errMsg)
 		}
 		return err
 	}
-	return nil
+	return fmt.Errorf("mlx runner stream ended without a final response: %w", io.ErrUnexpectedEOF)
 }
 
 func (c *Client) Chat(ctx context.Context, req llm.ChatRequest, fn func(llm.ChatResponse)) error {
@@ -488,7 +505,7 @@ func (c *Client) Load(ctx context.Context, systemInfo ml.SystemInfo, gpus []ml.D
 
 	// Spawn subprocess with the automatic safe media budget, optionally lowered
 	// by the user.
-	args := []string{"runner", "--model", c.modelName, "--port", strconv.Itoa(port), "--ctx-size", strconv.Itoa(c.parallelContextHint())}
+	args := []string{"runner", "--model", c.modelName, "--port", strconv.Itoa(port), "--ctx-size", strconv.Itoa(c.parallelContextHint()), "--parent-pipe"}
 	mediaLimit := automaticMediaMemoryLimit(systemInfo, gpus)
 	if configured := envconfig.MLXMediaMemoryLimit(); configured > 0 {
 		var ignored bool
@@ -515,6 +532,15 @@ func (c *Client) Load(ctx context.Context, systemInfo ml.SystemInfo, gpus []ml.D
 	if runtime.GOOS == "darwin" {
 		if _, ok := os.LookupEnv("MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS"); !ok {
 			setEnv(cmd, "MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS", "1000")
+		}
+	}
+
+	// Cache JIT-compiled custom CUDA kernels on disk so later runner processes
+	// skip recompiling them. MLX reads this through its config layer, which
+	// consults the environment, so the runner subprocess must carry it.
+	if runtime.GOOS != "darwin" {
+		if _, ok := os.LookupEnv("MLX_CUDA_CACHE_CUSTOM_KERNELS"); !ok {
+			setEnv(cmd, "MLX_CUDA_CACHE_CUSTOM_KERNELS", "1")
 		}
 	}
 
@@ -571,18 +597,25 @@ func (c *Client) Load(ctx context.Context, systemInfo ml.SystemInfo, gpus []ml.D
 	if c.closed {
 		return nil, errors.New("mlx runner client is closed")
 	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("create mlx runner control pipe: %w", err)
+	}
 
 	c.status = status
 	slog.Info("starting mlx runner subprocess", "model", c.modelName, "port", c.port)
 	if err := cmd.Start(); err != nil {
+		stdin.Close()
 		return nil, fmt.Errorf("failed to start mlx runner: %w", err)
 	}
 	if err := llm.AddRunnerToJob(cmd.Process.Pid); err != nil {
+		stdin.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return nil, fmt.Errorf("assign mlx runner to runner job: %w", err)
 	}
 	c.cmd = cmd
+	c.stdin = stdin
 
 	// Reap subprocess when it exits
 	go func() {

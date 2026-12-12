@@ -95,10 +95,6 @@ var prequantPatterns = []prequantPattern{
 // and any remaining tensors (norms, embeddings) pass through at source
 // precision.
 func planPrequantized(inv Inventory, policy quantizePolicy) ([]BlobSpec, error) {
-	if err := validateMLXPrequantCompanions(inv, policy); err != nil {
-		return nil, err
-	}
-
 	fused := make(map[string]BlobSpec)
 	consumed := make(map[string]bool)
 	for _, name := range sortedTensorNames(inv) {
@@ -116,6 +112,9 @@ func planPrequantized(inv Inventory, policy quantizePolicy) ([]BlobSpec, error) 
 		for _, s := range sources {
 			consumed[s] = true
 		}
+	}
+	if err := validateMLXPrequantCompanions(inv, policy, consumed); err != nil {
+		return nil, err
 	}
 
 	// Model Optimizer keeps Flint's publisher-native per-expert tensor names.
@@ -241,13 +240,14 @@ func planPrequantExpertGroup(group string, weights []SourceTensor, fused map[str
 	return specs, nil
 }
 
-func validateMLXPrequantCompanions(inv Inventory, policy quantizePolicy) error {
+func validateMLXPrequantCompanions(inv Inventory, policy quantizePolicy, consumed map[string]bool) error {
 	for _, name := range sortedTensorNames(inv) {
 		if !tensorIncluded(policy, name) {
 			continue
 		}
 		if base, ok := strings.CutSuffix(name, ".scales"); ok {
-			if !inv.Has(base + ".weight") {
+			// An explicit producer match can consume a scale whose weight has a different name.
+			if !consumed[name] && !inv.Has(base+".weight") {
 				return fmt.Errorf("MLX quantization scale %s is missing weight companion %s", name, base+".weight")
 			}
 			continue
@@ -278,6 +278,9 @@ func matchPrequant(name string, inv Inventory) (BlobSpec, []string, bool, error)
 	if inv.Config.Architecture() == inkling2Architecture {
 		if spec, ok := inkling2ExpertBank(name, inv); ok {
 			return spec, []string{name + "_scale"}, true, nil
+		}
+		if spec, consumed, ok := inkling2Int8Blob(name, inv); ok {
+			return spec, consumed, true, nil
 		}
 	}
 	for _, p := range prequantPatterns {

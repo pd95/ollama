@@ -63,7 +63,7 @@ func TestQwen3ASRRunnerReplay(t *testing.T) {
 	}
 	schedulerCtx, stopScheduler := context.WithCancel(ctx)
 	schedulerDone := make(chan error, 1)
-	go func() { schedulerDone <- r.runBatchRequests(schedulerCtx) }()
+	go func() { schedulerDone <- r.runBatchRequests(schedulerCtx, schedulerCtx.Done()) }()
 	stopPump, pumpDone := make(chan struct{}), make(chan struct{})
 	var hookMu sync.Mutex
 	var accepted func()

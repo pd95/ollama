@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/ollama/ollama/api"
@@ -30,6 +32,7 @@ func Execute(args []string) error {
 		port             int
 		contextHint      int
 		mediaMemoryLimit uint64
+		parentPipe       bool
 	)
 
 	flagSet := flag.NewFlagSet("mlxrunner", flag.ExitOnError)
@@ -37,9 +40,28 @@ func Execute(args []string) error {
 	flagSet.IntVar(&port, "port", 0, "Port to listen on")
 	flagSet.IntVar(&contextHint, "ctx-size", 0, "Context size for automatic parallelism estimation")
 	flagSet.Uint64Var(&mediaMemoryLimit, "media-memory-limit", 0, "Peak-memory budget for media processing")
+	flagSet.BoolVar(&parentPipe, "parent-pipe", false, "Stop when the parent closes stdin")
 	_ = flagSet.Bool("verbose", false, "Enable debug logging")
 	flagSet.Parse(args)
+	runnerCtx, cancelRunner := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancelRunner()
+	if parentPipe {
+		slog.Debug("watching MLX runner parent pipe")
+		go func() {
+			_, err := io.Copy(io.Discard, os.Stdin)
+			slog.Debug("MLX runner parent pipe closed", "error", err)
+			cancelRunner()
+		}()
+	}
 
+	if err := run(runnerCtx, modelName, port, contextHint, mediaMemoryLimit); err != nil {
+		return err
+	}
+	slog.Info("MLX runner stopped")
+	return finishProcess()
+}
+
+func run(runnerCtx context.Context, modelName string, port, contextHint int, mediaMemoryLimit uint64) error {
 	worker, err := mlxthread.Start("mlxrunner", func() error {
 		if err := mlx.CheckInit(); err != nil {
 			return fmt.Errorf("MLX not available: %w", err)
@@ -62,9 +84,12 @@ func Execute(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer worker.Stop(context.Background(), mlx.ClearCache)
-	runnerCtx, cancelRunner := context.WithCancel(context.Background())
-	defer cancelRunner()
+	defer worker.Stop(context.Background(), func() {
+		// MLX requires stream cleanup on the owning thread before it exits.
+		slog.Debug("clearing MLX streams")
+		mlx.ClearStreams()
+		mlx.ClearCache()
+	})
 
 	runner := Runner{
 		parallelContext:  contextHint,
@@ -74,12 +99,12 @@ func Execute(args []string) error {
 		mediaMemoryLimit: mediaMemoryLimit,
 	}
 
-	if err := worker.Do(context.Background(), func() error {
+	if err := worker.Do(runnerCtx, func() error {
 		return runner.Load(modelName)
 	}); err != nil {
 		return err
 	}
-	defer runner.Close()
+	defer worker.Do(context.Background(), func() error { runner.Close(); return nil })
 
 	readMemory := func() (uint64, error) {
 		return uint64(mlx.ActiveMemory() + mlx.CacheMemory()), nil
@@ -274,7 +299,10 @@ func Execute(args []string) error {
 		mux.Handle(source, http.RedirectHandler(target, http.StatusPermanentRedirect))
 	}
 
-	return runner.Run("127.0.0.1", strconv.Itoa(port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// This runner owns scheduling, so its local process stop ends the round
+	// stream. A split follower instead runs until its leader ends that stream
+	// and passes nil for the local stop channel.
+	return runner.Run(context.WithoutCancel(runnerCtx), runnerCtx.Done(), "127.0.0.1", strconv.Itoa(port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		recorder := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
 		t := time.Now()
