@@ -129,6 +129,10 @@ func rendererForName(name string) Renderer {
 		return &Apertus1p1Renderer{}
 	case "apertus1p5":
 		return &Apertus1p5Renderer{}
+	case "glm-5.3":
+		return &glm53Renderer{}
+	case "glm-5.3-flash":
+		return &glm53Renderer{vision: true, imageTags: RenderImgTags}
 	case "glm-4.7":
 		return &GLM47Renderer{}
 	case "flint":

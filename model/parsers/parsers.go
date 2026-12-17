@@ -102,6 +102,8 @@ func ParserForName(name string) Parser {
 		return &ApertusParser{}
 	case "apertus1p1":
 		return newApertus1p1Parser()
+	case "glm-5.3":
+		return &glm53Parser{}
 	case "glm-4.7":
 		return &GLM47Parser{}
 	case "flint":

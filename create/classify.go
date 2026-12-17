@@ -54,7 +54,7 @@ func Classify(inv Inventory, requested string) (Classification, error) {
 	}
 
 	kind := detectKind(inv)
-	if inv.Config.Architecture() == inkling2Architecture {
+	if isInkling2Architecture(inv.Config.Architecture()) {
 		kind, err = classifyInkling2Banks(inv, kind)
 		if err != nil {
 			return Classification{}, err
@@ -178,7 +178,7 @@ func gptossNativeMXFP4Evidence(inv Inventory) bool {
 // no single file type to record in the model manifest.
 func detectPrequantizedQuantization(inv Inventory) string {
 	var detected string
-	isInkling := inv.Config.Architecture() == inkling2Architecture
+	isInkling := isInkling2Architecture(inv.Config.Architecture())
 	for _, name := range sortedTensorNames(inv) {
 		var q string
 		if isInkling {

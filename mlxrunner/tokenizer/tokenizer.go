@@ -45,6 +45,7 @@ type Tokenizer struct {
 	normalizeSpaces        bool
 	ignoreMerges           bool
 	mergeByTokenRank       bool // Tekken ranks byte strings, rather than declared pairs.
+	nativeRankCount        int
 	metaspace              *metaspace
 }
 
